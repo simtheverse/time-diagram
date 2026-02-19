@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>US Timezone Overlap — UTC Timeline</title>
+<style>
+  :root {
+    --bg: #0b0e17;
+    --surface: #141824;
+    --border: #1e2538;
+    --text: #c8cdd8;
+    --text-dim: #6b7280;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem;
+    overflow-x: hidden;
+  }
+
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 0.3rem;
+    background: linear-gradient(135deg, #a78bfa, #60a5fa, #34d399, #fbbf24);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .subtitle {
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    margin-bottom: 2rem;
+    letter-spacing: 0.05em;
+    max-width: 80%;
+    text-align: center;
+    line-height: 1.5;
+  }
+
+  .legend {
+    display: flex;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 1.5rem;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: opacity 0.3s;
+    user-select: none;
+  }
+
+  .legend-item:hover { color: var(--text); }
+  .legend-item.disabled { opacity: 0.3; }
+
+  .legend-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+  }
+
+  .lunch-legend {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+  }
+
+  .lunch-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(255,255,255,0.15),
+      rgba(255,255,255,0.15) 2px,
+      transparent 2px,
+      transparent 5px
+    );
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+
+  .timeline-container {
+    width: 100%;
+    max-width: 1200px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.5rem 1.5rem 1rem;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .timeline-container::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(167,139,250,0.4), rgba(96,165,250,0.4), rgba(52,211,153,0.4), rgba(251,191,36,0.4), transparent);
+  }
+
+  .hour-labels {
+    display: flex;
+    position: relative;
+    height: 24px;
+    margin-bottom: 0.5rem;
+  }
+
+  .hour-label {
+    position: absolute;
+    transform: translateX(-50%);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    white-space: nowrap;
+    transition: color 0.2s;
+  }
+
+  .utc-label {
+    text-align: center;
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin: -0.2rem 0 0.25rem;
+    opacity: 0.5;
+  }
+
+  .hour-ticks {
+    position: relative;
+    height: 10px;
+    margin-bottom: 0.25rem;
+  }
+
+  .hour-tick {
+    position: absolute;
+    width: 1px;
+    height: 100%;
+    background: var(--border);
+    transform: translateX(-0.5px);
+  }
+
+  .hour-tick.major {
+    background: rgba(255,255,255,0.12);
+  }
+
+  .tz-row {
+    position: relative;
+    height: 52px;
+    margin-bottom: 6px;
+    border-radius: 6px;
+    overflow: hidden;
+    transition: opacity 0.3s, transform 0.3s;
+  }
+
+  .tz-row.disabled {
+    opacity: 0.08;
+    transform: scaleY(0.7);
+    pointer-events: none;
+  }
+
+  .tz-bar {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    border-radius: 6px;
+    transition: filter 0.2s, box-shadow 0.2s;
+    cursor: pointer;
+  }
+
+  .tz-bar:hover {
+    filter: brightness(1.3);
+  }
+
+  .tz-bar-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .lunch-block {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(0,0,0,0.35),
+      rgba(0,0,0,0.35) 2px,
+      transparent 2px,
+      transparent 5px
+    );
+    border-left: 1.5px dashed rgba(255,255,255,0.25);
+    border-right: 1.5px dashed rgba(255,255,255,0.25);
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 3px;
+  }
+
+  .lunch-label {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 0.55rem;
+    color: rgba(255,255,255,0.5);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  .now-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    z-index: 10;
+    pointer-events: none;
+    transition: left 1s linear;
+  }
+
+  .now-line.hidden { display: none; }
+
+  .now-line-inner {
+    width: 100%;
+    height: 100%;
+    background: #f87171;
+    box-shadow: 0 0 8px rgba(248,113,113,0.6), 0 0 20px rgba(248,113,113,0.3);
+  }
+
+  .now-dot {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 10px;
+    height: 10px;
+    background: #f87171;
+    border-radius: 50%;
+    box-shadow: 0 0 8px rgba(248,113,113,0.8);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  .now-label {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.6rem;
+    color: #f87171;
+    white-space: nowrap;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 8px rgba(248,113,113,0.8); }
+    50% { box-shadow: 0 0 16px rgba(248,113,113,1), 0 0 30px rgba(248,113,113,0.4); }
+  }
+
+  .overlap-section {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .overlap-title {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    margin-bottom: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .overlap-row {
+    position: relative;
+    height: 36px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .overlap-bar {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-size: 0.65rem;
+    font-weight: 500;
+    color: rgba(255,255,255,0.7);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .overlap-bar.gold {
+    background: linear-gradient(135deg, rgba(251,191,36,0.5), rgba(245,158,11,0.4), rgba(251,191,36,0.5));
+    border: 1px solid rgba(251,191,36,0.6);
+    box-shadow: 0 0 16px rgba(251,191,36,0.3), 0 0 40px rgba(245,158,11,0.15);
+    position: relative;
+  }
+
+  .overlap-bar.gold::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%; right: 0; bottom: 0;
+    width: 300%;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255,255,255,0.08) 30%,
+      rgba(255,255,200,0.25) 33%,
+      rgba(255,255,255,0.08) 36%,
+      transparent 46%,
+      transparent 60%,
+      rgba(255,255,255,0.06) 68%,
+      rgba(255,255,200,0.18) 70%,
+      rgba(255,255,255,0.06) 72%,
+      transparent 80%
+    );
+    animation: shimmer 3s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  @keyframes shimmer {
+    0%   { transform: translateX(-30%); }
+    100% { transform: translateX(60%); }
+  }
+
+  .tooltip {
+    position: fixed;
+    background: #1e2538;
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 0.72rem;
+    color: var(--text);
+    pointer-events: none;
+    z-index: 100;
+    opacity: 0;
+    transition: opacity 0.15s;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    max-width: 260px;
+    line-height: 1.5;
+  }
+
+  .tooltip.visible { opacity: 1; }
+
+  .tooltip-title {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .tooltip-detail {
+    color: var(--text-dim);
+    font-size: 0.65rem;
+  }
+
+  .dst-note {
+    text-align: center;
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    margin-top: 1rem;
+    font-style: italic;
+  }
+
+  .controls {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .toggle-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 0.35rem 0.75rem;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.2s;
+  }
+
+  .toggle-btn:hover {
+    border-color: rgba(255,255,255,0.2);
+    color: var(--text);
+  }
+
+  .toggle-btn.active {
+    border-color: rgba(167,139,250,0.5);
+    color: #a78bfa;
+    background: rgba(167,139,250,0.08);
+  }
+
+  @media (max-width: 700px) {
+    .timeline-container { padding: 1rem 0.75rem 0.75rem; }
+    .tz-bar-inner { font-size: 0.6rem; padding: 0 6px; }
+    h1 { font-size: 1.1rem; }
+  }
+</style>
+</head>
+<body>
+
+<h1>When can we meet?</h1>
+<p class="subtitle">Please be considerate of your teammates in other timezones! This tool identifies available windows to meet that works with everyone's schedule.</p>
+
+<div class="controls">
+  <button class="toggle-btn" id="btn-12h" onclick="toggle12h()">Toggle 12h/24h format</button>
+</div>
+
+<div class="legend" id="legend"></div>
+
+<div class="timeline-container" id="timeline">
+  <div class="hour-labels" id="hour-labels"></div>
+  <div class="utc-label">UTC</div>
+  <div class="hour-ticks" id="hour-ticks"></div>
+  <div id="tz-rows"></div>
+  <div class="overlap-section">
+    <div class="overlap-title">Available Meeting Times (excluding lunch)</div>
+    <div id="overlap-rows"></div>
+  </div>
+  <div class="now-line hidden" id="now-line">
+    <div class="now-label" id="now-label"></div>
+    <div class="now-dot"></div>
+    <div class="now-line-inner"></div>
+  </div>
+</div>
+
+<div class="dst-note" id="dst-note"></div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tooltip-title" id="tooltip-title"></div>
+  <div class="tooltip-detail" id="tooltip-detail"></div>
+</div>
+
+<script>
+const TIMEZONES = [
+  { id: 'pt', name: 'Pacific',  abbr: 'PT', iana: 'America/Los_Angeles', hue: 260 },
+  { id: 'mt', name: 'Mountain', abbr: 'MT', iana: 'America/Denver',      hue: 200 },
+  { id: 'ct', name: 'Central',  abbr: 'CT', iana: 'America/Chicago',     hue: 150 },
+  { id: 'et', name: 'Eastern',  abbr: 'ET', iana: 'America/New_York',    hue: 30  },
+];
+
+let use12h = false;
+let disabledTZ = new Set();
+
+// View bounds (linear UTC hours — end may exceed 24 to handle midnight wrap)
+let viewStart = 0;
+let viewEnd = 24;
+
+function getUTCOffset(iana) {
+  const now = new Date();
+  const utcStr = now.toLocaleString('en-US', { timeZone: 'UTC' });
+  const tzStr = now.toLocaleString('en-US', { timeZone: iana });
+  return (new Date(tzStr) - new Date(utcStr)) / 3600000;
+}
+
+function getOffset(tz) {
+  return getUTCOffset(tz.iana);
+}
+
+function localToUTC(localHour, offsetHours) {
+  let utc = localHour - offsetHours;
+  return ((utc % 24) + 24) % 24;
+}
+
+function computeViewBounds() {
+  const et = TIMEZONES.find(t => t.id === 'et');
+  const pt = TIMEZONES.find(t => t.id === 'pt');
+  viewStart = localToUTC(9, getOffset(et));       // ET 9 AM in UTC
+  let end = localToUTC(17, getOffset(pt));         // PT 5 PM in UTC
+  if (end <= viewStart) end += 24;                 // handle midnight wrap
+  viewEnd = end;
+}
+
+// Convert a raw UTC hour [0–24) into linear coords relative to viewStart
+function toLinear(h) {
+  while (h < viewStart) h += 24;
+  return h;
+}
+
+// Map a linear hour to a percentage within the clipped view
+function hourToPercent(linearH) {
+  return ((linearH - viewStart) / (viewEnd - viewStart)) * 100;
+}
+
+function getWorkingHoursUTC(tz) {
+  const off = getOffset(tz);
+  return { start: localToUTC(9, off), end: localToUTC(17, off) };
+}
+
+function getLunchUTC(tz) {
+  const off = getOffset(tz);
+  return { start: localToUTC(12, off), end: localToUTC(13, off) };
+}
+
+function formatUTCHour(h) {
+  h = ((h % 24) + 24) % 24;
+  if (use12h) {
+    const ampm = h < 12 ? 'a' : 'p';
+    const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return `${h12}${ampm}`;
+  }
+  return `${String(Math.floor(h)).padStart(2, '0')}:00`;
+}
+
+function hsl(hue, s, l, a) {
+  return `hsla(${hue}, ${s}%, ${l}%, ${a})`;
+}
+
+function buildLegend() {
+  const legend = document.getElementById('legend');
+  legend.innerHTML = '';
+  TIMEZONES.forEach(tz => {
+    const item = document.createElement('div');
+    item.className = `legend-item${disabledTZ.has(tz.id) ? ' disabled' : ''}`;
+    item.innerHTML = `<div class="legend-swatch" style="background:${hsl(tz.hue, 70, 55, 0.7)}"></div>${tz.name} (${tz.abbr})`;
+    item.onclick = () => {
+      if (disabledTZ.has(tz.id)) disabledTZ.delete(tz.id);
+      else disabledTZ.add(tz.id);
+      render();
+    };
+    legend.appendChild(item);
+  });
+
+  const lunch = document.createElement('div');
+  lunch.className = 'lunch-legend';
+  lunch.innerHTML = `<div class="lunch-swatch"></div>Lunch (12–1 PM local)`;
+  legend.appendChild(lunch);
+}
+
+function buildHourLabels() {
+  const labelsEl = document.getElementById('hour-labels');
+  const ticksEl = document.getElementById('hour-ticks');
+  labelsEl.innerHTML = '';
+  ticksEl.innerHTML = '';
+
+  const first = Math.ceil(viewStart);
+  const last = Math.floor(viewEnd);
+
+  for (let h = first; h <= last; h++) {
+    const pct = hourToPercent(h);
+    const displayH = h % 24;
+
+    const tick = document.createElement('div');
+    tick.className = `hour-tick${displayH % 6 === 0 ? ' major' : ''}`;
+    tick.style.left = pct + '%';
+    ticksEl.appendChild(tick);
+
+    const label = document.createElement('div');
+    label.className = 'hour-label';
+    label.style.left = pct + '%';
+    label.textContent = formatUTCHour(displayH);
+    labelsEl.appendChild(label);
+  }
+}
+
+function createBar(container, startH, endH, hue, label, tz) {
+  let lStart = toLinear(startH);
+  let lEnd = toLinear(endH);
+  if (lEnd <= lStart) lEnd += 24;
+
+  // Clamp to view bounds
+  lStart = Math.max(lStart, viewStart);
+  lEnd = Math.min(lEnd, viewEnd);
+  if (lEnd <= lStart) return;
+
+  const row = document.createElement('div');
+  row.className = 'tz-bar';
+  row.style.left = hourToPercent(lStart) + '%';
+  row.style.width = (hourToPercent(lEnd) - hourToPercent(lStart)) + '%';
+  row.style.background = `linear-gradient(135deg, ${hsl(hue, 65, 42, 0.55)}, ${hsl(hue, 70, 50, 0.4)})`;
+  row.style.boxShadow = `0 0 20px ${hsl(hue, 80, 50, 0.15)}, inset 0 1px 0 ${hsl(hue, 80, 80, 0.1)}`;
+  row.style.border = `1px solid ${hsl(hue, 60, 60, 0.2)}`;
+
+  const inner = document.createElement('div');
+  inner.className = 'tz-bar-inner';
+  inner.style.color = hsl(hue, 30, 85, 0.9);
+  inner.textContent = label;
+  row.appendChild(inner);
+
+  row.addEventListener('mouseenter', (ev) => showTooltip(ev, tz, startH, endH));
+  row.addEventListener('mousemove', positionTooltip);
+  row.addEventListener('mouseleave', hideTooltip);
+
+  container.appendChild(row);
+}
+
+function createLunchBlock(container, startH, endH) {
+  let lStart = toLinear(startH);
+  let lEnd = toLinear(endH);
+  if (lEnd <= lStart) lEnd += 24;
+
+  lStart = Math.max(lStart, viewStart);
+  lEnd = Math.min(lEnd, viewEnd);
+  if (lEnd <= lStart) return;
+
+  const block = document.createElement('div');
+  block.className = 'lunch-block';
+  block.style.left = hourToPercent(lStart) + '%';
+  block.style.width = (hourToPercent(lEnd) - hourToPercent(lStart)) + '%';
+  const lbl = document.createElement('div');
+  lbl.className = 'lunch-label';
+  lbl.textContent = 'lunch';
+  block.appendChild(lbl);
+  container.appendChild(block);
+}
+
+function showTooltip(ev, tz, utcStart, utcEnd) {
+  const tip = document.getElementById('tooltip');
+  const off = getOffset(tz);
+  const sign = off >= 0 ? '+' : '';
+  document.getElementById('tooltip-title').textContent = `${tz.name} Time (${tz.abbr})`;
+  document.getElementById('tooltip-detail').innerHTML =
+    `UTC offset: ${sign}${off}h<br>` +
+    `Working: 9:00 AM – 5:00 PM local<br>` +
+    `Lunch: 12:00 – 1:00 PM local`;
+  tip.classList.add('visible');
+  positionTooltip(ev);
+}
+
+function positionTooltip(ev) {
+  const tip = document.getElementById('tooltip');
+  tip.style.left = (ev.clientX + 14) + 'px';
+  tip.style.top = (ev.clientY - 10) + 'px';
+}
+
+function showOverlapTooltip(ev, ol) {
+  const tip = document.getElementById('tooltip');
+  const startUTC = ol.startLinear % 24;
+  const endUTC = ol.endLinear % 24;
+  document.getElementById('tooltip-title').textContent = `Available`;
+  const lines = [];
+  TIMEZONES.forEach(tz => {
+    const off = getOffset(tz);
+    const localStart = ((startUTC + off) % 24 + 24) % 24;
+    const localEnd = ((endUTC + off) % 24 + 24) % 24;
+    const fmtStart = use12h ? fmt12(localStart) : fmt24(localStart);
+    const fmtEnd = use12h ? fmt12(localEnd) : fmt24(localEnd);
+    lines.push(`${tz.abbr}: ${fmtStart} – ${fmtEnd}`);
+  });
+  document.getElementById('tooltip-detail').innerHTML = lines.join('<br>');
+  tip.classList.add('visible');
+  positionTooltip(ev);
+}
+
+function fmt12(h) {
+  const ampm = h < 12 ? 'AM' : 'PM';
+  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+  return `${h12}:00 ${ampm}`;
+}
+
+function fmt24(h) {
+  return `${String(Math.floor(h)).padStart(2,'0')}:00`;
+}
+
+function hideTooltip() {
+  document.getElementById('tooltip').classList.remove('visible');
+}
+
+function hoursInRange(s, e) {
+  const set = new Set();
+  if (e <= s) {
+    for (let h = s; h < 24; h++) set.add(h);
+    for (let h = 0; h < e; h++) set.add(h);
+  } else {
+    for (let h = s; h < e; h++) set.add(h);
+  }
+  return set;
+}
+
+function removeLunch(hourSet, tz) {
+  const lunch = getLunchUTC(tz);
+  hoursInRange(lunch.start, lunch.end).forEach(h => hourSet.delete(h));
+  return hourSet;
+}
+
+function computeOverlaps() {
+  const active = TIMEZONES.filter(tz => !disabledTZ.has(tz.id));
+  const overlaps = [];
+
+  // All-hands overlap
+  if (active.length >= 3) {
+    let commonHours = null;
+    active.forEach(tz => {
+      const wh = getWorkingHoursUTC(tz);
+      let hours = hoursInRange(wh.start, wh.end);
+      removeLunch(hours, tz);
+      if (commonHours === null) commonHours = hours;
+      else commonHours = new Set([...commonHours].filter(h => hours.has(h)));
+    });
+
+    if (commonHours && commonHours.size > 0) {
+      // Convert to linear and sort
+      const linear = [...commonHours].map(h => toLinear(h)).sort((a, b) => a - b);
+      let rangeStart = linear[0], prev = linear[0];
+      for (let i = 1; i <= linear.length; i++) {
+        if (i === linear.length || linear[i] !== prev + 1) {
+          overlaps.push({
+            label: ``,
+            startLinear: rangeStart, endLinear: prev + 1,
+            hue: 0, saturation: 0, lightness: 65,
+            hours: prev + 1 - rangeStart
+          });
+          if (i < linear.length) rangeStart = linear[i];
+        }
+        if (i < linear.length) prev = linear[i];
+      }
+    }
+  }
+
+  return overlaps;
+}
+
+function isNowInView() {
+  const now = new Date();
+  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+  const linear = toLinear(utcH);
+  return linear >= viewStart && linear <= viewEnd;
+}
+
+function fixNowLinePosition() {
+  const line = document.getElementById('now-line');
+
+  if (!isNowInView()) {
+    line.classList.add('hidden');
+    return;
+  }
+  line.classList.remove('hidden');
+
+  const now = new Date();
+  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+  const linear = toLinear(utcH);
+  const frac = (linear - viewStart) / (viewEnd - viewStart);
+
+  const container = document.getElementById('timeline');
+  const style = getComputedStyle(container);
+  const pl = parseFloat(style.paddingLeft);
+  const pr = parseFloat(style.paddingRight);
+  const contentWidth = container.getBoundingClientRect().width - pl - pr;
+
+  line.style.left = (pl + frac * contentWidth) + 'px';
+  document.getElementById('now-label').textContent = `NOW ${formatUTCHour(Math.floor(utcH))}`;
+}
+
+function render() {
+  computeViewBounds();
+  buildLegend();
+  buildHourLabels();
+
+  const rowsEl = document.getElementById('tz-rows');
+  rowsEl.innerHTML = '';
+
+  TIMEZONES.forEach(tz => {
+    const wh = getWorkingHoursUTC(tz);
+    const lunch = getLunchUTC(tz);
+
+    const row = document.createElement('div');
+    row.className = `tz-row${disabledTZ.has(tz.id) ? ' disabled' : ''}`;
+
+    createBar(row, wh.start, wh.end, tz.hue, `${tz.abbr}  9 AM – 5 PM`, tz);
+    createLunchBlock(row, lunch.start, lunch.end);
+
+    rowsEl.appendChild(row);
+  });
+
+  // Overlaps
+  const overlapEl = document.getElementById('overlap-rows');
+  overlapEl.innerHTML = '';
+  computeOverlaps().forEach(ol => {
+    const row = document.createElement('div');
+    row.className = 'overlap-row';
+    const bar = document.createElement('div');
+    bar.className = 'overlap-bar';
+    bar.style.left = hourToPercent(ol.startLinear) + '%';
+    bar.style.width = (hourToPercent(ol.endLinear) - hourToPercent(ol.startLinear)) + '%';
+    bar.classList.add('gold');
+    bar.textContent = '';
+    bar.style.cursor = 'pointer';
+    bar.addEventListener('mouseenter', (ev) => showOverlapTooltip(ev, ol));
+    bar.addEventListener('mousemove', positionTooltip);
+    bar.addEventListener('mouseleave', hideTooltip);
+    row.appendChild(bar);
+    overlapEl.appendChild(row);
+  });
+
+  const note = document.getElementById('dst-note');
+  const offsets = TIMEZONES.map(tz => {
+    const off = getOffset(tz);
+    const sign = off >= 0 ? '+' : '';
+    return `${tz.abbr} = UTC${sign}${off}`;
+  }).join(' · ');
+  note.textContent = `${offsets} · View: ${formatUTCHour(viewStart)}–${formatUTCHour(viewEnd)} UTC`;
+
+  fixNowLinePosition();
+}
+
+function toggle12h() {
+  use12h = !use12h;
+  document.getElementById('btn-12h').classList.toggle('active', use12h);
+  render();
+}
+
+render();
+setInterval(fixNowLinePosition, 1000);
+setTimeout(fixNowLinePosition, 100);
+window.addEventListener('resize', fixNowLinePosition);
+</script>
+</body>
+</html>

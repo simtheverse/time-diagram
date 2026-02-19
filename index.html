@@ -217,9 +217,22 @@
     );
     border-left: 1.5px dashed rgba(255,255,255,0.25);
     border-right: 1.5px dashed rgba(255,255,255,0.25);
-    pointer-events: none;
+    pointer-events: auto;
     z-index: 2;
     border-radius: 3px;
+    cursor: grab;
+    transition: opacity 0.2s, border-color 0.2s;
+  }
+
+  .lunch-block.dragging {
+    cursor: grabbing;
+  }
+
+  .lunch-block.disabled-lunch {
+    opacity: 0.25;
+    background: none;
+    border: 1.5px dashed rgba(255,255,255,0.2);
+    cursor: pointer;
   }
 
   .lunch-label {
@@ -474,6 +487,12 @@ const TIMEZONES = [
 let use12h = false;
 let disabledTZ = new Set();
 
+// Per-timezone lunch state: keyed by tz.id
+const lunchState = {};
+TIMEZONES.forEach(tz => {
+  lunchState[tz.id] = { startLocal: 12, enabled: true };
+});
+
 // View bounds (linear UTC hours — end may exceed 24 to handle midnight wrap)
 let viewStart = 0;
 let viewEnd = 24;
@@ -520,8 +539,10 @@ function getWorkingHoursUTC(tz) {
 }
 
 function getLunchUTC(tz) {
+  const state = lunchState[tz.id];
+  if (!state || !state.enabled) return null;
   const off = getOffset(tz);
-  return { start: localToUTC(12, off), end: localToUTC(13, off) };
+  return { start: localToUTC(state.startLocal, off), end: localToUTC(state.startLocal + 1, off) };
 }
 
 function formatUTCHour(h) {
@@ -555,7 +576,7 @@ function buildLegend() {
 
   const lunch = document.createElement('div');
   lunch.className = 'lunch-legend';
-  lunch.innerHTML = `<div class="lunch-swatch"></div>Lunch (12–1 PM local)`;
+  lunch.innerHTML = `<div class="lunch-swatch"></div>Lunch (drag to move, click to toggle)`;
   legend.appendChild(lunch);
 }
 
@@ -616,7 +637,14 @@ function createBar(container, startH, endH, hue, label, tz) {
   container.appendChild(row);
 }
 
-function createLunchBlock(container, startH, endH) {
+function createLunchBlock(container, tz) {
+  const state = lunchState[tz.id];
+  if (!state) return;
+
+  const off = getOffset(tz);
+  const startH = localToUTC(state.startLocal, off);
+  const endH = localToUTC(state.startLocal + 1, off);
+
   let lStart = toLinear(startH);
   let lEnd = toLinear(endH);
   if (lEnd <= lStart) lEnd += 24;
@@ -626,13 +654,80 @@ function createLunchBlock(container, startH, endH) {
   if (lEnd <= lStart) return;
 
   const block = document.createElement('div');
-  block.className = 'lunch-block';
+  block.className = 'lunch-block' + (state.enabled ? '' : ' disabled-lunch');
   block.style.left = hourToPercent(lStart) + '%';
   block.style.width = (hourToPercent(lEnd) - hourToPercent(lStart)) + '%';
+
   const lbl = document.createElement('div');
   lbl.className = 'lunch-label';
-  lbl.textContent = 'lunch';
+  lbl.textContent = state.enabled ? 'lunch' : 'off';
   block.appendChild(lbl);
+
+  // Drag + click handling
+  let dragStartX = 0;
+  let moved = false;
+  let startLocalAtDragStart = state.startLocal;
+
+  block.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragStartX = e.clientX;
+    moved = false;
+    startLocalAtDragStart = state.startLocal;
+    block.classList.add('dragging');
+
+    const onMouseMove = (ev) => {
+      const dx = ev.clientX - dragStartX;
+      if (Math.abs(dx) >= 5) moved = true;
+      if (!moved || !state.enabled) return;
+
+      // Convert pixel delta to hour delta
+      const timeline = document.getElementById('timeline');
+      const style = getComputedStyle(timeline);
+      const pl = parseFloat(style.paddingLeft);
+      const pr = parseFloat(style.paddingRight);
+      const contentWidth = timeline.getBoundingClientRect().width - pl - pr;
+      const hoursPerPixel = (viewEnd - viewStart) / contentWidth;
+      const hourDelta = dx * hoursPerPixel;
+
+      // Snap to 0.5h increments
+      let newLocal = startLocalAtDragStart + Math.round(hourDelta * 2) / 2;
+
+      // Clamp: lunch must stay within working hours (9–16, so end ≤ 17)
+      newLocal = Math.max(9, Math.min(16, newLocal));
+
+      state.startLocal = newLocal;
+
+      // Update block position directly (no full re-render for smoothness)
+      const newStartH = localToUTC(state.startLocal, off);
+      const newEndH = localToUTC(state.startLocal + 1, off);
+      let newLStart = toLinear(newStartH);
+      let newLEnd = toLinear(newEndH);
+      if (newLEnd <= newLStart) newLEnd += 24;
+      newLStart = Math.max(newLStart, viewStart);
+      newLEnd = Math.min(newLEnd, viewEnd);
+
+      block.style.left = hourToPercent(newLStart) + '%';
+      block.style.width = (hourToPercent(newLEnd) - hourToPercent(newLStart)) + '%';
+    };
+
+    const onMouseUp = () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      block.classList.remove('dragging');
+
+      if (!moved) {
+        // Click: toggle enabled
+        state.enabled = !state.enabled;
+      }
+      // Full re-render to recompute overlaps
+      render();
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  });
+
   container.appendChild(block);
 }
 
@@ -640,11 +735,22 @@ function showTooltip(ev, tz, utcStart, utcEnd) {
   const tip = document.getElementById('tooltip');
   const off = getOffset(tz);
   const sign = off >= 0 ? '+' : '';
+  const state = lunchState[tz.id];
+  let lunchText;
+  if (state && state.enabled) {
+    const startH = state.startLocal;
+    const endH = startH + 1;
+    const fmtS = use12h ? fmt12(startH) : fmt24(startH);
+    const fmtE = use12h ? fmt12(endH) : fmt24(endH);
+    lunchText = `Lunch: ${fmtS} – ${fmtE} local`;
+  } else {
+    lunchText = `Lunch: (disabled)`;
+  }
   document.getElementById('tooltip-title').textContent = `${tz.name} Time (${tz.abbr})`;
   document.getElementById('tooltip-detail').innerHTML =
     `UTC offset: ${sign}${off}h<br>` +
     `Working: 9:00 AM – 5:00 PM local<br>` +
-    `Lunch: 12:00 – 1:00 PM local`;
+    lunchText;
   tip.classList.add('visible');
   positionTooltip(ev);
 }
@@ -701,6 +807,7 @@ function hoursInRange(s, e) {
 
 function removeLunch(hourSet, tz) {
   const lunch = getLunchUTC(tz);
+  if (!lunch) return hourSet;
   hoursInRange(lunch.start, lunch.end).forEach(h => hourSet.delete(h));
   return hourSet;
 }
@@ -710,7 +817,7 @@ function computeOverlaps() {
   const overlaps = [];
 
   // All-hands overlap
-  if (active.length >= 3) {
+  if (active.length >= 2) {
     let commonHours = null;
     active.forEach(tz => {
       const wh = getWorkingHoursUTC(tz);
@@ -783,13 +890,12 @@ function render() {
 
   TIMEZONES.forEach(tz => {
     const wh = getWorkingHoursUTC(tz);
-    const lunch = getLunchUTC(tz);
 
     const row = document.createElement('div');
     row.className = `tz-row${disabledTZ.has(tz.id) ? ' disabled' : ''}`;
 
     createBar(row, wh.start, wh.end, tz.hue, `${tz.abbr}  9 AM – 5 PM`, tz);
-    createLunchBlock(row, lunch.start, lunch.end);
+    createLunchBlock(row, tz);
 
     rowsEl.appendChild(row);
   });

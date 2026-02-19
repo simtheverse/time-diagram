@@ -782,12 +782,16 @@ function showOverlapTooltip(ev, ol) {
 
 function fmt12(h) {
   const ampm = h < 12 ? 'AM' : 'PM';
-  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-  return `${h12}:00 ${ampm}`;
+  const hInt = Math.floor(h);
+  const min = Math.round((h - hInt) * 60);
+  const h12 = hInt === 0 ? 12 : hInt > 12 ? hInt - 12 : hInt;
+  return `${h12}:${String(min).padStart(2,'0')} ${ampm}`;
 }
 
 function fmt24(h) {
-  return `${String(Math.floor(h)).padStart(2,'0')}:00`;
+  const hInt = Math.floor(h);
+  const min = Math.round((h - hInt) * 60);
+  return `${String(hInt).padStart(2,'0')}:${String(min).padStart(2,'0')}`;
 }
 
 function hideTooltip() {
@@ -797,10 +801,10 @@ function hideTooltip() {
 function hoursInRange(s, e) {
   const set = new Set();
   if (e <= s) {
-    for (let h = s; h < 24; h++) set.add(h);
-    for (let h = 0; h < e; h++) set.add(h);
+    for (let h = s; h < 24; h += 0.5) set.add(h);
+    for (let h = 0; h < e; h += 0.5) set.add(h);
   } else {
-    for (let h = s; h < e; h++) set.add(h);
+    for (let h = s; h < e; h += 0.5) set.add(h);
   }
   return set;
 }
@@ -832,12 +836,12 @@ function computeOverlaps() {
       const linear = [...commonHours].map(h => toLinear(h)).sort((a, b) => a - b);
       let rangeStart = linear[0], prev = linear[0];
       for (let i = 1; i <= linear.length; i++) {
-        if (i === linear.length || linear[i] !== prev + 1) {
+        if (i === linear.length || linear[i] !== prev + 0.5) {
           overlaps.push({
             label: ``,
-            startLinear: rangeStart, endLinear: prev + 1,
+            startLinear: rangeStart, endLinear: prev + 0.5,
             hue: 0, saturation: 0, lightness: 65,
-            hours: prev + 1 - rangeStart
+            hours: prev + 0.5 - rangeStart
           });
           if (i < linear.length) rangeStart = linear[i];
         }
